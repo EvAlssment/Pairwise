@@ -86,7 +86,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     /// A left click toggles the popover. A right click or Control-click shows
     /// the status menu instead; without it there is no way to quit before
-    /// signing in, since the app has no Dock icon outside a call.
+    /// signing in, since by default the app has no Dock icon outside a call.
     @objc private func statusItemClicked() {
         if Self.opensMenu(NSApp.currentEvent) { showMenu() } else { togglePopover() }
     }

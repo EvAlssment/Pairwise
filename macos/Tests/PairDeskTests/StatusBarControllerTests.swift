@@ -34,4 +34,11 @@ final class StatusBarControllerTests: XCTestCase {
         XCTAssertFalse(StatusBarController.dismissalWasOnStatusItem(mouseLocation: NSPoint(x: 400, y: 400), buttonFrame: buttonFrame))
         XCTAssertFalse(StatusBarController.clickDismissedPopover(now: 1000.08, dismissedAt: -.infinity))
     }
+
+    func testDockIconShowsDuringCallsOrWheneverItIsKept() {
+        XCTAssertEqual(DockIcon.activationPolicy(inCall: false, alwaysShown: false), .accessory)
+        XCTAssertEqual(DockIcon.activationPolicy(inCall: true, alwaysShown: false), .regular)
+        XCTAssertEqual(DockIcon.activationPolicy(inCall: false, alwaysShown: true), .regular)
+        XCTAssertEqual(DockIcon.activationPolicy(inCall: true, alwaysShown: true), .regular)
+    }
 }

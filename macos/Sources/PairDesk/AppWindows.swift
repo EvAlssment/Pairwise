@@ -13,6 +13,8 @@ final class AppWindows {
     func register(_ id: String, _ window: NSWindow) { windows[id] = window }
     func isShown(_ id: String) -> Bool { windows[id]?.isVisible == true }
     func close(_ id: String) { windows[id]?.orderOut(nil) }
+    /// The window, if it is the one the person is using.
+    func keyWindow(_ id: String) -> NSWindow? { windows[id].flatMap { $0.isKeyWindow ? $0 : nil } }
 
     func showSignIn() {
         guard let window = windows["main"] else { return }

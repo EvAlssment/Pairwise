@@ -187,6 +187,12 @@ struct SettingsView: View {
                     get: { loginItem.enabled }, set: { loginItem.setEnabled($0) }
                 ))
                 Divider()
+                Toggle(isOn: $store.alwaysShowDockIcon) {
+                    Text("Keep PairDesk in the Dock")
+                    Text("When this is off, the Dock icon appears only during a call.")
+                        .font(.caption).foregroundStyle(Theme.textMuted)
+                }
+                Divider()
                 Toggle("Join calls muted", isOn: $store.startCallsMuted)
                 Divider()
                 Toggle("Play call sounds", isOn: $store.playCallSounds)
