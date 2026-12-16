@@ -91,7 +91,8 @@ final class PairDeskDelegate: NSObject, NSApplicationDelegate {
 
         // Accessory mode and LSUIElement keep calling in the menu bar. Like
         // Tuple, the Dock icon appears only while a call is active, so the
-        // call is reachable with Cmd-Tab and the icon is a reminder it's on.
+        // call is reachable with Cmd-Tab and the icon is a reminder it's on,
+        // unless Settings keeps it there all the time.
         NSApp.setActivationPolicy(.accessory)
         #if DEBUG
         if let directory = ProcessInfo.processInfo.environment["PAIRDESK_SNAPSHOT_DIR"] {
@@ -118,9 +119,9 @@ final class PairDeskDelegate: NSObject, NSApplicationDelegate {
 
         // @Published emits before the value lands; each handler hops once so
         // it reads the new state.
-        store.$activeRoom.map { $0 != nil }.removeDuplicates().sink { inCall in
-            NSApp.setActivationPolicy(inCall ? .regular : .accessory)
-        }.store(in: &subscriptions)
+        store.$activeRoom.map { $0 != nil }.combineLatest(store.$alwaysShowDockIcon)
+            .map { DockIcon.activationPolicy(inCall: $0, alwaysShown: $1) }.removeDuplicates()
+            .sink { DockIcon.apply($0) }.store(in: &subscriptions)
         incomingCallPresenter = IncomingCallPresenter(store: store)
         sharedScreenPresenter = SharedScreenPresenter(store: store)
         store.$activeRoom.map { $0?.id }.removeDuplicates().sink { id in
@@ -152,10 +153,31 @@ final class PairDeskDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-    /// A Dock click (the icon exists only during a call) opens the panel, as in Tuple.
+    /// A Dock click opens the panel, as in Tuple.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         statusBar?.showPopover()
         return false
+    }
+}
+
+/// A menu bar app with a Dock icon during calls, or always if asked.
+enum DockIcon {
+    static func activationPolicy(inCall: Bool, alwaysShown: Bool) -> NSApplication.ActivationPolicy {
+        inCall || alwaysShown ? .regular : .accessory
+    }
+
+    /// Showing or hiding the Dock icon deactivates the app, so without this
+    /// the Settings window loses focus as its own toggle is clicked. Other
+    /// changes happen without the person asking and never take focus.
+    @MainActor
+    static func apply(_ policy: NSApplication.ActivationPolicy) {
+        let settings = AppWindows.shared.keyWindow("settings")
+        NSApp.setActivationPolicy(policy)
+        guard let settings else { return }
+        Task { @MainActor in
+            NSApp.activate(ignoringOtherApps: true)
+            settings.makeKeyAndOrderFront(nil)
+        }
     }
 }
 
