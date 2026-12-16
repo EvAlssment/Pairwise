@@ -4,6 +4,16 @@ import Security
 
 struct SavedSession: Codable, Sendable { let token: String; let server: String }
 
+/// Where AppStore keeps the signed-in session. Tests substitute memory so they
+/// never touch the person's Keychain.
+struct SessionStorage: Sendable {
+    let read: @Sendable () -> SavedSession?
+    let save: @Sendable (SavedSession) throws -> Void
+    let clear: @Sendable () -> Void
+    static let keychain = SessionStorage(read: { SessionVault.read() }, save: { try SessionVault.save($0) },
+                                         clear: { SessionVault.clear() })
+}
+
 enum SessionVault {
     private static let service = "app.internal.pairdesk.session"
     private static var query: [String: Any] {

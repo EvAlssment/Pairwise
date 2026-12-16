@@ -26,6 +26,7 @@ type User struct {
 }
 type Session struct {
 	UserID    string    `json:"userId"`
+	CreatedAt time.Time `json:"createdAt"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 type Member struct {

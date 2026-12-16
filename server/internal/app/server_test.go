@@ -253,7 +253,7 @@ func TestAdminCreatesInvitedUserAndPublicPayloadOmitsSecrets(t *testing.T) {
 	}
 	adminToken, _ := randomID(32)
 	s.store.lock()
-	s.store.s.Sessions[adminToken] = Session{admin.ID, time.Now().Add(time.Hour)}
+	s.store.s.Sessions[adminToken] = Session{UserID: admin.ID, ExpiresAt: time.Now().Add(time.Hour)}
 	_ = s.store.save()
 	s.store.unlock()
 	w := request(h, "POST", "/v1/admin/users", adminToken, `{"name":"New Member","email":"new@example.com","password":"long-enough-password"}`)
@@ -401,7 +401,7 @@ func TestAdminCanListResetAndDisableUsersWithoutExposingCredentialData(t *testin
 	}
 	adminToken, _ := randomID(32)
 	s.store.lock()
-	s.store.s.Sessions[adminToken] = Session{admin.ID, time.Now().Add(time.Hour)}
+	s.store.s.Sessions[adminToken] = Session{UserID: admin.ID, ExpiresAt: time.Now().Add(time.Hour)}
 	_ = s.store.save()
 	s.store.unlock()
 	w := request(h, "GET", "/v1/admin/users", adminToken, "")
@@ -451,7 +451,7 @@ func TestAdminDisableImmediatelyRemovesExistingLiveKitParticipant(t *testing.T) 
 	}
 	adminToken, _ := randomID(32)
 	s.store.lock()
-	s.store.s.Sessions[adminToken] = Session{admin.ID, time.Now().Add(time.Hour)}
+	s.store.s.Sessions[adminToken] = Session{UserID: admin.ID, ExpiresAt: time.Now().Add(time.Hour)}
 	s.store.s.Rooms["active-room"] = Room{
 		ID: "active-room", Members: map[string]Member{
 			member.ID: {UserID: member.ID, LastSeen: time.Now().UTC()},
@@ -540,7 +540,7 @@ func TestRoomReservationCapAndMediaToken(t *testing.T) {
 		if i > 0 {
 			tokens[i], _ = randomID(32)
 			s.store.lock()
-			s.store.s.Sessions[tokens[i]] = Session{users[i].ID, time.Now().Add(time.Hour)}
+			s.store.s.Sessions[tokens[i]] = Session{UserID: users[i].ID, ExpiresAt: time.Now().Add(time.Hour)}
 			_ = s.store.save()
 			s.store.unlock()
 		}
@@ -641,7 +641,7 @@ func TestScreenShareClaimExclusiveAndReleasable(t *testing.T) {
 	}
 	otherToken, _ := randomID(32)
 	s.store.lock()
-	s.store.s.Sessions[otherToken] = Session{other.ID, time.Now().Add(time.Hour)}
+	s.store.s.Sessions[otherToken] = Session{UserID: other.ID, ExpiresAt: time.Now().Add(time.Hour)}
 	_ = s.store.save()
 	s.store.unlock()
 	w := request(h, "POST", "/v1/rooms", ownerToken, `{"name":"Pair"}`)
@@ -689,7 +689,7 @@ func TestConcurrentShareClaimOnlyOneWins(t *testing.T) {
 	}
 	otherToken, _ := randomID(32)
 	s.store.lock()
-	s.store.s.Sessions[otherToken] = Session{other.ID, time.Now().Add(time.Hour)}
+	s.store.s.Sessions[otherToken] = Session{UserID: other.ID, ExpiresAt: time.Now().Add(time.Hour)}
 	_ = s.store.save()
 	s.store.unlock()
 	w := request(h, "POST", "/v1/rooms", ownerToken, `{"name":"Pair"}`)

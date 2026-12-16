@@ -87,7 +87,13 @@ final class AppStore: ObservableObject {
     let agentBridge = LocalAgentBridge()
     private var subscriptions = Set<AnyCancellable>()
     private var hadRemoteParticipant = false
+    private let sessionStorage: SessionStorage
     private var restoringSession = false
+    /// A saved sign-in the server has not confirmed because it can't be
+    /// reached. It stays in the Keychain and is retried until the server
+    /// accepts it, rejects it, or the person signs in again.
+    @Published var unconfirmedSession: SavedSession?
+    private var reconnectTask: Task<Void, Never>?
     private var persistsSession = true
     private var token: String?
     private var refreshTask: Task<Void, Never>?
@@ -161,7 +167,8 @@ final class AppStore: ObservableObject {
 
     var api: APIClient { get throws { try APIClient(server: serverAddress, token: token) } }
 
-    init(callAudio: CallAudioFeedback? = nil) {
+    init(callAudio: CallAudioFeedback? = nil, sessionStorage: SessionStorage = .keychain) {
+        self.sessionStorage = sessionStorage
         let packagedServer = Bundle.main.object(forInfoDictionaryKey: "PairDeskServerURL") as? String
         let initialServer = ServerAddressPolicy.initialAddress(
             saved: UserDefaults.standard.string(forKey: "serverAddress"),
@@ -246,7 +253,7 @@ final class AppStore: ObservableObject {
     }
 
     private func clearSavedSession() {
-        if persistsSession { SessionVault.clear() }
+        if persistsSession { sessionStorage.clear() }
     }
 
     #if DEBUG
@@ -264,7 +271,8 @@ final class AppStore: ObservableObject {
         restoringSession = true
         busy = true
         defer { busy = false; restoringSession = false }
-        guard let saved = await Task.detached(priority: .userInitiated, operation: { SessionVault.read() }).value else { return }
+        let storage = sessionStorage
+        guard let saved = await Task.detached(priority: .userInitiated, operation: { storage.read() }).value else { return }
         let packagedServer = Bundle.main.object(forInfoDictionaryKey: "PairDeskServerURL") as? String
         if ServerAddressPolicy.shouldDiscardSession(savedServer: saved.server, packaged: packagedServer),
            let packagedServer {
@@ -278,38 +286,83 @@ final class AppStore: ObservableObject {
             return
         }
         serverAddress = saved.server
-        token = saved.token
+        unconfirmedSession = saved
+        await confirmSavedSession()
+        startReconnecting()
+    }
+
+    /// Asks the server who the saved session belongs to. Only a 401 means the
+    /// person is signed out; a timeout, a dropped network, or a server error
+    /// says nothing about the session, so it is kept for the next attempt.
+    private func confirmSavedSession() async {
+        guard user == nil, let saved = unconfirmedSession else { return }
         do {
-            let current: MeResponse = try await api.request("v1/me")
+            // The sign-in form can edit serverAddress meanwhile. The saved
+            // token goes only to the server that issued it.
+            let client = try APIClient(server: saved.server, token: saved.token)
+            let current: MeResponse = try await client.request("v1/me")
+            guard !Task.isCancelled, user == nil else { return }
+            serverAddress = saved.server
+            token = saved.token
+            unconfirmedSession = nil
             user = current.user
             startRefresh()
         } catch {
-            if (error as? APIError)?.status == 401 {
-                clearSavedSession()
-                token = nil
-            }
-            self.error = error.localizedDescription
+            guard !Task.isCancelled, (error as? APIError)?.status == 401 else { return }
+            clearSavedSession()
+            unconfirmedSession = nil
+            self.error = "Your session has expired. Sign in again."
         }
+    }
+
+    /// Retries an unconfirmed session in the background, soon at first and
+    /// then every half minute, so a Mac that starts offline signs itself in.
+    private func startReconnecting() {
+        reconnectTask?.cancel()
+        guard unconfirmedSession != nil else { return }
+        reconnectTask = Task { [weak self] in
+            var delay = 2
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                await self?.confirmSavedSession()
+                guard self?.unconfirmedSession != nil else { return }
+                delay = min(delay * 2, 30)
+            }
+        }
+    }
+
+    func reconnectNow() async {
+        guard !busy, unconfirmedSession != nil else { return }
+        reconnectTask?.cancel()
+        busy = true
+        await confirmSavedSession()
         busy = false
+        startReconnecting()
     }
 
     func login(email: String, password: String) async {
         guard !busy else { return }
         busy = true
         error = nil
+        reconnectTask?.cancel()
         struct Body: Encodable { let email: String; let password: String }
         do {
             let client = try APIClient(server: serverAddress)
             let response: LoginResponse = try await client.post("v1/login", body: Body(email: email.trimmingCharacters(in: .whitespacesAndNewlines), password: password))
             let saved = SavedSession(token: response.token, server: serverAddress)
             if persistsSession {
-                try await Task.detached(priority: .userInitiated) { try SessionVault.save(saved) }.value
+                let storage = sessionStorage
+                try await Task.detached(priority: .userInitiated) { try storage.save(saved) }.value
             }
+            unconfirmedSession = nil
             token = response.token
             user = response.user
             UserDefaults.standard.set(serverAddress, forKey: "serverAddress")
             startRefresh()
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            self.error = error.localizedDescription
+            startReconnecting()
+        }
         busy = false
     }
 
@@ -331,6 +384,7 @@ final class AppStore: ObservableObject {
         guard !busy else { return }
         busy = true
         error = nil
+        reconnectTask?.cancel()
         struct Body: Encodable { let name: String; let email: String; let password: String; let challengeId: String?; let code: String? }
         do {
             let client = try APIClient(server: serverAddress)
@@ -341,13 +395,18 @@ final class AppStore: ObservableObject {
             ))
             let saved = SavedSession(token: response.token, server: serverAddress)
             if persistsSession {
-                try await Task.detached(priority: .userInitiated) { try SessionVault.save(saved) }.value
+                let storage = sessionStorage
+                try await Task.detached(priority: .userInitiated) { try storage.save(saved) }.value
             }
+            unconfirmedSession = nil
             token = response.token
             user = response.user
             UserDefaults.standard.set(serverAddress, forKey: "serverAddress")
             startRefresh()
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            self.error = error.localizedDescription
+            startReconnecting()
+        }
         busy = false
     }
 

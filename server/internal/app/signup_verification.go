@@ -338,7 +338,7 @@ func (s *Server) finishVerifiedSignup(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 	now := time.Now().UTC()
-	expires := now.Add(sessionTTL)
+	session := newSession(userID, now)
 	s.store.lock()
 	defer s.store.unlock()
 	challenge, ok = s.store.s.SignupChallenges[id]
@@ -354,7 +354,7 @@ func (s *Server) finishVerifiedSignup(w http.ResponseWriter, r *http.Request, na
 	}
 	user := User{ID: userID, Name: name, Email: email, PasswordHash: string(hash), Enabled: true}
 	s.store.s.Users[userID] = user
-	s.store.s.Sessions[token] = Session{userID, expires}
+	s.store.s.Sessions[token] = session
 	delete(s.store.s.SignupChallenges, id)
 	if err = s.store.save(); err != nil {
 		delete(s.store.s.Users, userID)
@@ -363,5 +363,5 @@ func (s *Server) finishVerifiedSignup(w http.ResponseWriter, r *http.Request, na
 		fail(w, 500, "could not create account")
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"token": token, "user": pub(user), "expiresAt": expires.Format(time.RFC3339)})
+	writeJSON(w, http.StatusCreated, map[string]any{"token": token, "user": pub(user), "expiresAt": session.ExpiresAt.Format(time.RFC3339)})
 }
