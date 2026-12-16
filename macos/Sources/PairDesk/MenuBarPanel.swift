@@ -17,7 +17,9 @@ struct MenuBarPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            if store.user == nil {
+            if store.user == nil, store.unconfirmedSession != nil, !store.busy {
+                reconnecting
+            } else if store.user == nil {
                 Text(store.busy ? "Restoring your session…" : "Sign in to call your team.").foregroundStyle(Theme.textMuted)
                 Button("Sign in") { show("main") }.buttonStyle(PrimaryButtonStyle()).disabled(store.busy)
             } else {
@@ -65,6 +67,22 @@ struct MenuBarPanel: View {
     }
 
     // MARK: Header and status
+
+    /// Still signed in, but the server can't be reached to confirm it.
+    private var reconnecting: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Circle().fill(Theme.attention).frame(width: 6, height: 6)
+                Text("Can’t reach the team server").font(.system(size: 13, weight: .medium))
+            }
+            Text("You’re still signed in. PairDesk will reconnect when the server responds.")
+                .font(.caption).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button("Try again") { Task { await store.reconnectNow() } }.buttonStyle(PrimaryButtonStyle())
+                Button("Switch account…") { show("main") }.buttonStyle(QuietButtonStyle())
+            }
+        }
+    }
 
     private var header: some View {
         HStack(spacing: 10) {

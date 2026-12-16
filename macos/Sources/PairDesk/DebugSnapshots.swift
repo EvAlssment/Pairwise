@@ -87,6 +87,8 @@ enum UISnapshots {
         ])
 
         snapshot("menu-signed-out", to: directory, compact: true) { MenuBarPanel(store: signedOut, rtc: signedOut.rtc, loginItem: loginItem) }
+        let unreachable = store { $0.unconfirmedSession = SavedSession(token: "fixture", server: "snapshot.invalid") }
+        snapshot("menu-server-unreachable", to: directory, compact: true) { MenuBarPanel(store: unreachable, rtc: unreachable.rtc, loginItem: loginItem) }
         snapshot("menu-roster", to: directory, compact: true) { MenuBarPanel(store: idle, rtc: idle.rtc, loginItem: loginItem) }
         let recent = store {
             $0.user = me; $0.users = team; $0.directoryStatus = "Team connected"

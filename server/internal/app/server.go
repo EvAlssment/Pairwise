@@ -24,7 +24,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-const sessionTTL = 7 * 24 * time.Hour
 const reservationTTL = 30 * time.Second
 const mediaTTL = 60 * time.Second
 const maxRoom = 4
@@ -205,10 +204,9 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	now := time.Now().UTC()
-	expires := now.Add(sessionTTL)
+	session := newSession(u.ID, time.Now().UTC())
 	s.store.lock()
-	s.store.s.Sessions[token] = Session{u.ID, expires}
+	s.store.s.Sessions[token] = session
 	err = s.store.save()
 	if err != nil {
 		delete(s.store.s.Sessions, token)
@@ -218,7 +216,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "could not start session")
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"token": token, "user": pub(u), "expiresAt": expires.Format(time.RFC3339)})
+	writeJSON(w, http.StatusCreated, map[string]any{"token": token, "user": pub(u), "expiresAt": session.ExpiresAt.Format(time.RFC3339)})
 }
 
 func recoverStorage(next http.Handler) http.Handler {
@@ -348,14 +346,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
-	expires := now.Add(sessionTTL)
+	created := newSession(u.ID, now)
 	s.store.lock()
 	for key, session := range s.store.s.Sessions {
 		if !now.Before(session.ExpiresAt) {
 			delete(s.store.s.Sessions, key)
 		}
 	}
-	s.store.s.Sessions[tok] = Session{u.ID, expires}
+	s.store.s.Sessions[tok] = created
 	e = s.store.save()
 	s.store.unlock()
 	if e != nil {
@@ -363,7 +361,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.clearLoginFailures(ip)
-	writeJSON(w, 200, map[string]any{"token": tok, "user": pub(u), "expiresAt": expires.Format(time.RFC3339)})
+	writeJSON(w, 200, map[string]any{"token": tok, "user": pub(u), "expiresAt": created.ExpiresAt.Format(time.RFC3339)})
 }
 func (s *Server) pruneLoginFailures(ip string, now time.Time) []time.Time {
 	a := s.hits[ip][:0]
@@ -421,11 +419,12 @@ func (s *Server) auth(next func(http.ResponseWriter, *http.Request, User)) http.
 			return
 		}
 		s.store.lock()
+		now := time.Now().UTC()
 		sess, ok := s.store.s.Sessions[h]
 		u := s.store.s.Users[sess.UserID]
-		if ok && time.Now().Before(sess.ExpiresAt) && u.Enabled && s.emailAllowed(u.Email) {
-		} else {
-			ok = false
+		ok = ok && now.Before(sess.ExpiresAt) && u.Enabled && s.emailAllowed(u.Email)
+		if ok {
+			s.renewSessionLocked(h, sess, now)
 		}
 		s.store.unlock()
 		if !ok {
