@@ -79,6 +79,9 @@ final class AppStore: ObservableObject {
             updateCallAudio()
         }
     }
+    @Published var alwaysShowDockIcon = UserDefaults.standard.bool(forKey: "alwaysShowDockIcon") {
+        didSet { UserDefaults.standard.set(alwaysShowDockIcon, forKey: "alwaysShowDockIcon") }
+    }
     let rtc = RTCService()
     let transcripts = WhisperTranscriber()
     let agentBridge = LocalAgentBridge()
